@@ -157,12 +157,13 @@ td:first-child{font-weight:600}
     <div class="sumry" id="sumry"></div>
     <div class="err cerr" id="cfgErr" role="alert" hidden></div>
     <div class="df">
-      <span class="hint">Bot kiểm tra cấu hình mỗi 15 phút và áp dụng từ lượt chạy kế tiếp. Khoảng lặp nhỏ nhất là 15 phút.</span>
+      <span class="hint">Bot kiểm tra cấu hình mỗi 15 phút và áp dụng từ lượt chạy kế tiếp. Giờ được làm tròn theo mốc 15 phút (:00, :15, :30, :45).</span>
       <div class="bt"><button class="btn" id="cfgCancel" type="button">Hủy</button><button class="btn primary" id="cfgSave" type="button">Lưu cấu hình</button></div>
     </div>
   </div>
 </div>
 <script>
+var WORKER_URL="https://gia-vang-api.tranglh1408-work.workers.dev";   // dán địa chỉ Worker vào đây, ví dụ "https://gia-vang-api.ten-ban.workers.dev"
 var cur="",DEMO=false,ON_PAGES=/github\.io$/.test(location.hostname);
 var SAMPLE=[{date:"03/11/2026",knp:{buy:12700,sell:13000,t:"09:42"},kgb:{buy:13570,sell:13970,t:"08:34",chg:20}},{date:"02/11/2026",knp:{buy:12600,sell:12900,t:"09:48"},kgb:{buy:13450,sell:13850,t:"09:04",chg:70}}];
 function getData(){return fetch("data.json?v="+Date.now(),{cache:"no-store"}).then(function(r){if(!r.ok)throw 0;return r.json()})}
@@ -176,18 +177,13 @@ function card(brand,name,d,extra){
   '<div class="delta">'+extra+'</div>'+
   '<div class="sub2"><span>Mua vào <b>'+f(d.buy)+' ₫</b></span><span>Cập nhật '+d.t+'</span></div></article>';
 }
-var L=LOG[0];
-document.getElementById("asof").textContent="Cập nhật ngày "+L.date;
-var P=LOG[1]||null;
+var L=LOG[0],P=LOG[1]||null,CUR=LOG;
 function dl(cur,prev,rep){
   var d=prev!=null?cur-prev:rep;
   if(d==null)return '<span class="chip">Chưa có dữ liệu hôm qua</span>';
   if(d===0)return '<span class="chip">— không đổi</span>';
   return '<span class="chip '+(d>0?'up':'dn')+'">'+(d>0?'▲ +':'▼ −')+f(Math.abs(d))+' ₫</span>';
 }
-document.getElementById("cards").innerHTML=
-  card("Kim Ngân Phúc","Nhẫn ép vỉ 9999",L.knp,'<span>so hôm qua</span>'+dl(L.knp.sell,P?P.knp.sell:null,null))+
-  card("Bảo Tín Mạnh Hải","Kim Gia Bảo 24K",L.kgb,'<span>so hôm qua</span>'+dl(L.kgb.sell,P?P.kgb.sell:null,L.kgb.chg));
 var fm=function(n){return Math.round(n).toLocaleString("vi-VN")+" ₫"};
 function rr(t,v,c){return '<div class="rr"><span>'+t+'</span><b class="'+(c||'')+'">'+v+'</b></div>'}
 function calc(){
@@ -197,16 +193,25 @@ function calc(){
 }
 ["cb","cq"].forEach(function(i){document.getElementById(i).addEventListener("input",calc)});
 document.querySelectorAll(".qs button").forEach(function(b){b.addEventListener("click",function(){document.getElementById("cq").value=b.dataset.q;calc()})});
-calc();
 function cell(d,pv){
   var m='';
   if(pv!=null&&d.sell!==pv){var x=d.sell-pv;m='<span class="mini '+(x>0?'up':'dn')+'">'+(x>0?'▲ ':'▼ ')+f(Math.abs(x))+'</span>';}
   return '<td><div class="sv">'+f(d.sell)+m+'</div><div class="tm">mua vào '+f(d.buy)+' · '+d.t+'</div></td>';
 }
-document.getElementById("log").innerHTML=LOG.map(function(r,i){
-  var o=LOG[i+1],df=r.kgb.sell-r.knp.sell;
-  return '<tr><td>'+r.date+'</td>'+cell(r.knp,o?o.knp.sell:null)+cell(r.kgb,o?o.kgb.sell:null)+'<td><div class="sv">'+(df>0?"+":"")+f(df)+' ₫</div></td></tr>';
-}).join("");
+function render(data){
+  CUR=data;cur=JSON.stringify(data[0]);L=data[0];P=data[1]||null;
+  document.getElementById("asof").textContent="Cập nhật ngày "+L.date;
+  document.getElementById("cards").innerHTML=
+    card("Kim Ngân Phúc","Nhẫn ép vỉ 9999",L.knp,'<span>so hôm qua</span>'+dl(L.knp.sell,P?P.knp.sell:null,null))+
+    card("Bảo Tín Mạnh Hải","Kim Gia Bảo 24K",L.kgb,'<span>so hôm qua</span>'+dl(L.kgb.sell,P?P.kgb.sell:null,L.kgb.chg));
+  calc();
+  document.getElementById("log").innerHTML=data.map(function(r,i){
+    var o=data[i+1],df=r.kgb.sell-r.knp.sell;
+    return '<tr><td>'+r.date+'</td>'+cell(r.knp,o?o.knp.sell:null)+cell(r.kgb,o?o.kgb.sell:null)+'<td><div class="sv">'+(df>0?"+":"")+f(df)+' ₫</div></td></tr>';
+  }).join("");
+}
+window.gvRender=render;window.gvAll=function(){return CUR};
+render(LOG);
 (function(){
 var c=document.getElementById("coins"),x=c.getContext("2d");
 if(matchMedia("(prefers-reduced-motion: reduce)").matches)return;
@@ -248,6 +253,19 @@ function setBusy(b){busy=b;bNow.disabled=b;bNow.innerHTML=b?'<span class="spin">
 bNow.addEventListener("click",async function(){
   if(busy)return;
   if(!ON_PAGES){say("Nút này chỉ hoạt động trên trang GitHub Pages của bạn (địa chỉ dạng username.github.io/gia-vang).","err");return}
+  if(WORKER_URL){
+    setBusy(true);say("Đang lấy giá mới nhất từ hai trang…","busy");
+    try{
+      var res=await fetch(WORKER_URL,{cache:"no-store"}),j=await res.json();
+      if(!j.ok)throw new Error(j.error||("Lỗi "+res.status));
+      var key=function(e){return[e.knp.buy,e.knp.sell,e.knp.t,e.kgb.buy,e.kgb.sell,e.kgb.t].join("|")},
+          shown=window.gvAll?window.gvAll():[],isNew=!shown[0]||key(shown[0])!==key(j.data);
+      if(isNew)window.gvRender(j.log||[j.data].concat(shown));
+      var at=new Date().toLocaleTimeString("vi-VN"),w=(j.warnings&&j.warnings.length)?" Lưu ý: "+j.warnings.join("; ").replace(/[<>&]/g,"")+".":"";
+      say(isNew?"Đã cập nhật giá mới lúc "+at+"."+w:"Đã kiểm tra lúc "+at+": giá và giờ cập nhật chưa thay đổi, nên nhật ký không thêm dòng mới."+w,w?"err":"ok");
+    }catch(e){say(String(e.message||"Không lấy được giá.").replace(/[<>&]/g,""),"err")}
+    setBusy(false);return;
+  }
   var tok="";try{tok=localStorage.getItem("ghtok")||""}catch(e){}
   if(!tok){
     tok=(prompt("Dán GitHub token của bạn (chỉ lưu trên trình duyệt này):")||"").trim();
@@ -290,11 +308,14 @@ bNow.addEventListener("click",async function(){
 });
 
 /* ===== 2. Cấu hình giờ chạy ===== */
-var KEY="gv_schedule",DEF=[{from:"09:00",to:"10:00",step:10,on:true},{from:"15:00",to:"16:00",step:10,on:true}];
+var KEY="gv_schedule",DEF=[{from:"09:00",to:"10:00",step:15,on:true},{from:"15:00",to:"16:00",step:15,on:true}];
 var clone=function(o){return JSON.parse(JSON.stringify(o))};
+function snap(t){var p=String(t||"").split(":");if(p.length!==2||p[0]===""||p[1]==="")return t;var m=Math.min(Math.round(((+p[0])*60+(+p[1]))/15)*15,1425);return("0"+Math.floor(m/60)).slice(-2)+":"+("0"+m%60).slice(-2)}
+function stepOf(v){v=+v;return v<=15?15:v<=30?30:60}
+function norm(sl){return sl.map(function(s){return{from:snap(s.from),to:snap(s.to),step:stepOf(s.step),on:s.on!==false}})}
 var localCfg=null;try{localCfg=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 if(Array.isArray(localCfg))localCfg={updated:"",slots:localCfg};
-var slots=localCfg&&Array.isArray(localCfg.slots)?localCfg.slots:clone(DEF);
+var slots=norm(localCfg&&Array.isArray(localCfg.slots)?localCfg.slots:clone(DEF));
 var draft=[],lastFocus=null;
 var toMin=function(t){var p=String(t||"").split(":");return p.length===2&&p[0]!==""&&p[1]!==""?(+p[0])*60+(+p[1]):NaN};
 var hh=function(m){return("0"+Math.floor(m/60)).slice(-2)+":"+("0"+m%60).slice(-2)};
@@ -305,7 +326,7 @@ function loadRemote(){
   fetch("config.json?v="+Date.now(),{cache:"no-store"}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(c){
     if(!c||!Array.isArray(c.slots))return;
     var lu=(localCfg&&localCfg.updated)||"";
-    if(!lu||String(c.updated||"")>=lu)slots=c.slots;
+    if(!lu||String(c.updated||"")>=lu)slots=norm(c.slots);
   }).catch(function(){});
 }
 async function pushConfig(sl,upd){
@@ -332,8 +353,8 @@ async function pushConfig(sl,upd){
 loadRemote();
 function slotHTML(s,i){
   return'<div class="slot" data-i="'+i+'"><div class="sn">Khung '+(i+1)+'</div>'+
-  '<label>Từ<input type="time" data-k="from" value="'+s.from+'"></label>'+
-  '<label>Đến<input type="time" data-k="to" value="'+s.to+'"></label>'+
+  '<label>Từ<input type="time" step="900" data-k="from" value="'+s.from+'"></label>'+
+  '<label>Đến<input type="time" step="900" data-k="to" value="'+s.to+'"></label>'+
   '<label>Lặp lại mỗi<select data-k="step">'+[15,30,60].map(function(v){return'<option value="'+v+'"'+(+s.step===v?' selected':'')+'>'+v+' phút</option>'}).join("")+'</select></label>'+
   '<label class="sw"><input type="checkbox" data-k="on"'+(s.on?' checked':'')+'> Bật</label>'+
   '<button type="button" class="del" data-del="'+i+'" aria-label="Xóa khung '+(i+1)+'">🗑</button>'+
@@ -375,12 +396,16 @@ $("slots").addEventListener("input",function(e){
   s[el.dataset.k]=el.type==="checkbox"?el.checked:(el.dataset.k==="step"?+el.value:el.value);
   meta();
 });
+$("slots").addEventListener("change",function(e){
+  var el=e.target,row=el.closest(".slot");if(!row||el.type!=="time")return;
+  var v=snap(el.value);if(v!==el.value){el.value=v;draft[+row.dataset.i][el.dataset.k]=v;meta()}
+});
 $("slots").addEventListener("click",function(e){
   var b=e.target.closest("[data-del]");if(!b)return;
   draft.splice(+b.dataset.del,1);render();
 });
 $("addSlot").addEventListener("click",function(){
-  draft.push({from:"12:00",to:"12:30",step:10,on:true});render();
+  draft.push({from:"12:00",to:"12:30",step:15,on:true});render();
   var r=$("slots").lastElementChild;if(r)r.querySelector("input").focus();
 });
 $("cfgSave").addEventListener("click",async function(){
